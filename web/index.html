@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RMC 情绪灯</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f5f4ee;
+      --surface: #fffefa;
+      --ink: #182923;
+      --muted: #52645a;
+      --line: #d9dfd5;
+      --green: #16614d;
+      --soft-green: #e1f1e8;
+      --amber: #804b12;
+      font-family: system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      line-height: 1.6;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    main { width: min(100% - 2.5rem, 70rem); margin-inline: auto; padding: 3rem 0 4rem; }
+    .page-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.35rem; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(2rem, 5.3vw, 3.5rem); line-height: 1.12; font-weight: 720; }
+    .page-head p { color: var(--muted); margin-top: .5rem; }
+    .link-state { color: var(--muted); white-space: nowrap; font-size: .86rem; }
+    .link-state::before { content: ""; display: inline-block; width: .5rem; height: .5rem;
+      margin-right: .45rem; background: #819487; border-radius: 50%; }
+    .link-state[data-online="true"]::before { background: #26946b; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); gap: 1rem; }
+    .monitor, .console, .results { border: 1px solid var(--line); border-radius: 1rem; min-width: 0; }
+    .monitor { background: #202b26; border-color: #202b26; color: #f1f5ee; margin: 0;
+      padding: clamp(.75rem, 2.5vw, 1.3rem); display: grid; align-content: center; gap: .8rem; }
+    .camera-screen { aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden;
+      border-radius: .65rem; background: #101814; outline: 1px solid #435149; outline-offset: -1px; }
+    .camera-screen img, .camera-screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .camera-screen p { padding: .9rem; text-align: center; color: #c0ccc3; font-size: .9rem; }
+    figcaption { width: 100%; display: flex; justify-content: space-between; gap: .75rem;
+      color: #d2dfd5; font-size: .85rem; }
+    figcaption span:last-child { color: #b7cbbc; text-align: right; }
+    #camera-mode[data-mode="recording"] { color: #ffbbb3; }
+    .console, .results { background: var(--surface); padding: clamp(1rem, 3vw, 1.65rem); }
+    .status-label { display: inline-flex; gap: .4rem; align-items: center; background: var(--soft-green);
+      color: #184f3c; border-radius: .35rem; padding: .15rem .5rem; font-weight: 650; font-size: .8rem; }
+    .status-label[data-phase="error"] { color: #832c24; background: #f7e8e2; }
+    .console h2 { margin-top: .9rem; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.3; }
+    .status-copy { color: var(--muted); margin-top: .5rem; min-height: 3.2em; }
+    .devices { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; margin: 1rem 0; }
+    .devices div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+      gap: .1rem .5rem; border-top: 1px solid var(--line); padding: .5rem 0; font-size: .87rem; }
+    dt, dd { margin: 0; }
+    dd { color: var(--muted); }
+    dd[data-ready="true"] { color: var(--green); font-weight: 620; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+    button { border: 1px solid transparent; min-height: 2.75rem; border-radius: .5rem; padding: .45rem .95rem;
+      background: var(--green); color: #fff; font: inherit; font-weight: 650; cursor: pointer;
+      touch-action: manipulation; transition: transform 120ms ease-out; }
+    button:not(:disabled):active { transform: scale(.97); }
+    button:focus-visible, summary:focus-visible { outline: 2px solid #127252; outline-offset: 3px; }
+    button:disabled { cursor: default; background: #e3e8e1; color: #4e5e54; }
+    .secondary { background: transparent; color: var(--green); border-color: #799c8e; }
+    .notice { margin-top: .65rem; color: var(--muted); font-size: .84rem; }
+    .error-list { margin: .9rem 0 0; padding-left: 1.15rem; color: var(--amber); font-size: .85rem; }
+    .error-list:empty { display: none; }
+    .results { margin-top: 1rem; }
+    .results h2 { font-size: 1.2rem; margin-bottom: .65rem; }
+    .result-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 1.25rem; }
+    .empty, .meta-title { color: var(--muted); font-size: .86rem; }
+    .emotion-name { font-size: 1.4rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+    .analysis { margin-top: .45rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .metadata { margin: 0; border-left: 1px solid var(--line); padding-left: 1.2rem; }
+    .metadata div + div { margin-top: .45rem; }
+    .metadata dd { color: var(--ink); font-variant-numeric: tabular-nums; }
+    details { margin-top: .85rem; color: var(--muted); font-size: .85rem; }
+    summary { cursor: pointer; min-height: 2.5rem; padding: .45rem 0; width: fit-content; }
+    pre { margin: 0; padding: .65rem; border-radius: .45rem; background: var(--paper); color: var(--ink);
+      white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow: auto; }
+    [hidden] { display: none !important; }
+    @media (max-width: 650px) {
+      main { width: min(100% - 1.5rem, 70rem); padding: 1.35rem 0 2rem; }
+      .page-head { align-items: start; flex-direction: column; gap: .35rem; }
+      .workspace, .result-grid { grid-template-columns: minmax(0, 1fr); }
+      .metadata { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: .7rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>RMC 情绪灯</h1>
+        <p>用一段话体验音视频情绪分析和表情灯。</p>
+      </div>
+      <span class="link-state" id="connection">连接本地 Demo</span>
+    </header>
+    <div class="workspace">
+      <figure class="monitor">
+        <div class="camera-screen">
+          <img id="camera-preview" alt="RMC 摄像头实时画面" width="640" height="360" hidden>
+          <video id="recording-replay" aria-label="本轮录制回放" width="640" height="360"
+            controls muted playsinline preload="metadata" hidden></video>
+          <p id="camera-message">正在连接 RMC 摄像头</p>
+        </div>
+        <figcaption><span>RMC 摄像头</span><span id="camera-mode" role="status">实时预览</span></figcaption>
+      </figure>
+      <section class="console" aria-labelledby="stage-title">
+        <span class="status-label" id="stage-label" role="status">正在连接</span>
+        <h2 id="stage-title">等待 Demo 响应</h2>
+        <p class="status-copy" id="stage-copy">正在读取设备状态。</p>
+        <dl class="devices">
+          <div><dt>毫米波雷达（可选）</dt><dd id="radar">检查中</dd></div>
+          <div><dt>RMC 摄像头</dt><dd id="camera">检查中</dd></div>
+          <div><dt>RMC 双麦</dt><dd id="mic">检查中</dd></div>
+          <div><dt>2.4G LED</dt><dd id="led">连接中</dd></div>
+        </dl>
+        <div class="controls">
+          <button type="button" id="start" disabled>开始分析</button>
+          <button type="button" class="secondary" id="retry" hidden>重试雷达</button>
+        </div>
+        <p class="notice">开始分析后会录制约 5 秒，并向 Finnox 提交音视频及可用的雷达心率、呼吸率。</p>
+        <ul class="error-list" id="errors" aria-live="polite"></ul>
+      </section>
+    </div>
+    <section class="results" aria-labelledby="result-title">
+      <h2 id="result-title">本轮情绪分析</h2>
+      <p class="empty" id="result-empty">完成一次分析后，这里会显示情绪标签和判断依据。</p>
+      <div id="result-content" hidden>
+        <div class="result-grid">
+          <div><p class="emotion-name" id="emotion"></p><p class="analysis" id="explanation"></p></div>
+          <dl class="metadata">
+            <div><dt class="meta-title">DeepSeek 灯效归类</dt><dd id="classification"></dd></div>
+            <div id="confidence-row" hidden><dt class="meta-title">Finnox 置信度</dt><dd id="confidence"></dd></div>
+          </dl>
+        </div>
+        <details><summary>查看 Finnox 原始结果</summary><pre id="raw"></pre></details>
+      </div>
+    </section>
+  </main>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const cameraPreview = byId("camera-preview");
+    const replay = byId("recording-replay");
+    const cameraMessage = byId("camera-message");
+    const phases = {
+      warming: ["准备中", "正在准备录制", "请等待摄像头、麦克风和 LED 就绪。"],
+      ready: ["已就绪", "可以开始分析", "点击「开始分析」，看到蓝色边框后自然说一句话。"],
+      recording: ["正在录制", "现在可以说话", "请面向 RMC 自然说话。"],
+      uploading: ["分析中", "正在等待情绪分析", "正在提交音视频和可用的雷达读数，等待 Finnox 返回结果。"],
+      classifying: ["情绪结果已返回", "正在匹配表情灯效", "下方已显示 Finnox 的分析，DeepSeek 正在归类。"],
+      result: ["本轮完成", "查看灯光和分析", "实体 LED 显示本轮表情，随后回到白色常亮。"],
+      error: ["需要处理", "查看下方的设备或分析提示", "处理问题后可重新发起分析。"],
+    };
+    const categoryNames = {
+      happy: "开心 · 绿色笑脸", calm: "平静 · 青色平嘴脸", sad: "低落 · 蓝色下弯嘴脸",
+      tense: "紧张 · 紫色皱眉脸", angry: "生气 · 红色斜眉脸",
+      surprised: "惊讶 · 黄色圆嘴脸", unknown: "琥珀色问号",
+    };
+    let sending = false;
+    let previewActive = false;
+    let previewURL;
+    let replayId = null;
+    let lastErrors;
+    let lastResult;
+
+    function setText(id, value) {
+      const node = byId(id);
+      if (node.textContent !== value) node.textContent = value;
+    }
+    function clearPreview() {
+      cameraPreview.hidden = true;
+      if (previewURL) {
+        cameraPreview.removeAttribute("src");
+        URL.revokeObjectURL(previewURL);
+        previewURL = undefined;
+      }
+    }
+    function renderMedia(state) {
+      previewActive = state.replay_id === null;
+      const recording = state.phase === "recording";
+      byId("camera-mode").dataset.mode = recording ? "recording" : previewActive ? "preview" : "replay";
+      setText("camera-mode", recording ? "录制中" : previewActive ? "实时预览" : "本轮回放");
+      if (replayId !== state.replay_id) {
+        replayId = state.replay_id;
+        if (previewActive) {
+          replay.hidden = true;
+          replay.removeAttribute("src");
+          replay.load();
+        } else {
+          clearPreview();
+          cameraMessage.hidden = true;
+          replay.hidden = false;
+          replay.muted = true;
+          replay.src = `/api/replay/${replayId}`;
+          replay.play().catch(() => {});
+        }
+      }
+      if (previewActive) {
+        setText("camera-message", recording ? "正在打开录制画面" :
+          state.preview_error || "正在连接 RMC 摄像头");
+        cameraMessage.hidden = Boolean(previewURL);
+      }
+    }
+    async function pollPreview() {
+      if (previewActive && !document.hidden) {
+        try {
+          const response = await fetch("/api/preview", { cache: "no-store", signal: AbortSignal.timeout(1200) });
+          const frame = response.status === 200 ? await response.blob() : null;
+          if (previewActive) {
+            if (frame) {
+              const oldURL = previewURL;
+              previewURL = URL.createObjectURL(frame);
+              cameraPreview.src = previewURL;
+              cameraPreview.hidden = false;
+              cameraMessage.hidden = true;
+              if (oldURL) URL.revokeObjectURL(oldURL);
+            } else {
+              clearPreview();
+              cameraMessage.hidden = false;
+            }
+          }
+        } catch {
+          if (previewActive) {
+            clearPreview();
+            cameraMessage.hidden = false;
+          }
+        }
+      }
+      setTimeout(pollPreview, previewActive ? 100 : 350);
+    }
+    replay.addEventListener("error", () => {
+      if (replayId !== null) {
+        replay.hidden = true;
+        setText("camera-message", "暂时无法播放本轮录制");
+        cameraMessage.hidden = false;
+      }
+    });
+    function renderResult(result) {
+      const serialized = JSON.stringify(result);
+      if (serialized === lastResult) return;
+      lastResult = serialized;
+      byId("result-empty").hidden = Boolean(result);
+      byId("result-content").hidden = !result;
+      if (!result) return;
+      setText("emotion", result.label);
+      setText("explanation", result.analysis);
+      setText("classification", [categoryNames[result.category], result.classification].filter(Boolean).join(" / "));
+      byId("confidence-row").hidden = typeof result.confidence !== "number";
+      setText("confidence", typeof result.confidence === "number" ? `${Math.round(result.confidence * 100)}%` : "");
+      setText("raw", typeof result.raw === "string" ? result.raw : JSON.stringify(result.raw, null, 2));
+    }
+    function render(state) {
+      const [label, title, copy] = phases[state.phase];
+      byId("connection").dataset.online = "true";
+      setText("connection", "本地 Demo 已连接");
+      byId("stage-label").dataset.phase = state.phase;
+      setText("stage-label", label);
+      setText("stage-title", title);
+      setText("stage-copy", state.phase === "recording" ? (state.record_seconds > 0
+          ? `采集还剩 ${Math.ceil(state.record_seconds)} 秒。` : "正在整理录制内容。") : copy);
+      byId("radar").dataset.ready = String(state.radar_ready);
+      setText("radar", state.radar_enabled ? (state.radar_ready ? "有有效读数" : "暂无有效读数") : "未启用");
+      const devices = {
+        camera: state.media_ready, mic: state.media_ready, led: state.led_ready,
+      };
+      Object.entries(devices).forEach(([id, ready]) => {
+        byId(id).dataset.ready = String(ready);
+        setText(id, ready ? "就绪" : "未就绪");
+      });
+      byId("start").disabled = sending || !state.can_analyze;
+      byId("retry").hidden = !state.can_retry_radar;
+      byId("retry").disabled = sending;
+      const errors = JSON.stringify(state.errors);
+      if (errors !== lastErrors) {
+        lastErrors = errors;
+        byId("errors").replaceChildren(...Object.entries(state.errors).map(([name, message]) => {
+          const item = document.createElement("li");
+          item.textContent = `${name} · ${message}`;
+          return item;
+        }));
+      }
+      renderMedia(state);
+      renderResult(state.result);
+    }
+    async function refresh() {
+      try {
+        const response = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        if (!response.ok) throw new Error("state unavailable");
+        render(await response.json());
+      } catch {
+        previewActive = false;
+        clearPreview();
+        byId("connection").dataset.online = "false";
+        setText("connection", "本地连接中断");
+        byId("start").disabled = true;
+        byId("retry").disabled = true;
+      }
+    }
+    async function request(path) {
+      if (sending) return;
+      sending = true;
+      byId("start").disabled = true;
+      byId("retry").disabled = true;
+      try {
+        const response = await fetch(path, { method: "POST", signal: AbortSignal.timeout(6000) });
+        if (!response.ok && response.status !== 409) throw new Error("request failed");
+      } catch {
+        setText("connection", "发送操作失败");
+      } finally {
+        sending = false;
+      }
+    }
+    byId("start").addEventListener("click", () => request("/api/analysis"));
+    byId("retry").addEventListener("click", () => request("/api/radar/retry"));
+    async function poll() {
+      await refresh();
+      setTimeout(poll, 260);
+    }
+    poll();
+    pollPreview();
+  </script>
+</body>
+</html>
