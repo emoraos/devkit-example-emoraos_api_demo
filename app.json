@@ -1,0 +1,7 @@
+{
+  "id": "emoraos_api_demo",
+  "name": "RMC 情绪灯 Demo",
+  "version": "0.1.0",
+  "sdk_min": "0.4.3",
+  "sdk_before": "0.4.4"
+}

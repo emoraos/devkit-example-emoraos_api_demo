@@ -1,0 +1,53 @@
+name: Manager Demo
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build committed application and release manifest
+        run: python tools/package.py --output dist
+      - name: Test with Manager .142 Python and SDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg pulseaudio-utils
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output manager.deb https://github.com/emoraos/dev-kit-manager-release/releases/download/v0.7.27-studio.142/EmoraOS-Dev-Kit-Manager-0.7.27-studio.142-Ubuntu-amd64.deb
+          echo "4c799cdf7049ee5a714598a3111fa1df4e6f0f5f253612402af4a8773262b33f  manager.deb" | sha256sum -c -
+          dpkg-deb -x manager.deb manager
+          runtime="$RUNNER_TEMP/manager/usr/lib/EmoraOS Dev Kit Manager/runtime-python/bin/python3"
+          cd "$GITHUB_WORKSPACE"
+          unzip -q dist/*.emoraos-demo.zip -d "$RUNNER_TEMP/payload"
+          PYTHONPATH="$RUNNER_TEMP/payload/vendor" "$runtime" -m unittest discover -s tests -v
+          python tools/smoke_release.py dist/*-offline.zip --python "$runtime"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manager-demo
+          path: dist/*
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: manager-demo
+          path: dist
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(jq -r '.version' dist/demo-release.json)" = "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes dist/*
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

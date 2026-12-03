@@ -52,6 +52,8 @@ class Settings:
     deepseek_model: str
     fps: int
 
+    operator_explicit: bool = False
+
     @classmethod
     def from_env(cls, dotenv_path: Path = ROOT / ".env") -> Settings:
         """Read project defaults, with the process environment taking precedence."""
@@ -66,6 +68,7 @@ class Settings:
         camera = env.get("FINNOX_CAMERA_DEVICE", "").strip()
         return cls(
             operator=Path(env.get("FINNOX_OPERATOR_JSON") or default_operator).expanduser(),
+            operator_explicit=bool(env.get("FINNOX_OPERATOR_JSON", "").strip()),
             rmc_uid=env.get("FINNOX_RMC_UID", "").strip().upper(),
             led_uid=env.get("FINNOX_LED_UID", "").strip().upper(),
             camera=Path(camera).expanduser() if camera else None,
@@ -404,7 +407,7 @@ class Demo:
             self._start_preview()
 
 
-def make_server(demo: Demo, port: int) -> ThreadingHTTPServer:
+def make_server(demo: Demo, port: int, stop: asyncio.Event | None = None) -> ThreadingHTTPServer:
     """Serve the single web page and its same-origin loopback endpoints."""
     loop = asyncio.get_running_loop()
     page = (ROOT / "web/index.html").read_bytes()
@@ -462,7 +465,7 @@ def make_server(demo: Demo, port: int) -> ThreadingHTTPServer:
         def do_GET(self) -> None:
             if self.headers.get("Host") != self._host():
                 self._json(HTTPStatus.FORBIDDEN, {"error": "请从本机地址打开"})
-            elif self.path == "/":
+            elif self.path in ("/", "/index.html"):
                 self._send(HTTPStatus.OK, page, "text/html")
             elif self.path == "/api/preview":
                 frame = demo.preview_frame
@@ -486,6 +489,13 @@ def make_server(demo: Demo, port: int) -> ThreadingHTTPServer:
             if self.headers.get("Host") != self._host() or self.headers.get("Origin") != f"http://{self._host()}":
                 self._json(HTTPStatus.FORBIDDEN, {"error": "请从 Demo 页面发起操作"})
                 return
+            if self.path == "/api/quit" and stop is not None:
+                self._json(HTTPStatus.OK, {"exiting": True})
+                loop.call_soon_threadsafe(stop.set)
+                return
+            if "配置" in demo.errors:
+                self._json(HTTPStatus.CONFLICT, {"error": demo.errors["配置"]})
+                return
             actions = {"/api/analysis": demo.request_analysis, "/api/radar/retry": demo.retry_radar}
             action = actions.get(self.path)
             if action is None:
@@ -501,16 +511,24 @@ def make_server(demo: Demo, port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-async def run(options: argparse.Namespace) -> int:
+async def run(options: argparse.Namespace, *, managed: bool = False) -> int:
     """Run until signalled, or exit after the non-recording hardware check."""
-    demo = Demo(Settings.from_env(), preview_enabled=not options.check)
+    config_file = Path.home() / ".config/emoraos/emoraos_api_demo/.env" if managed else ROOT / ".env"
+    settings = Settings.from_env(config_file)
+    demo = Demo(settings, preview_enabled=not options.check)
+    if managed and (not settings.operator_explicit or not settings.operator.is_file()):
+        demo.errors["配置"] = (
+            f"请在 {config_file} 中设置 FINNOX_OPERATOR_JSON 为已授权的连接文件路径，"
+            "并配置服务凭据，然后退出并重新打开示例。"
+        )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for name in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(name, stop.set)
-    server = None if options.check else make_server(demo, options.port)
+    server = None if options.check else make_server(demo, options.port, stop)
     thread = None
-    demo.start()
+    if "配置" not in demo.errors:
+        demo.start()
     try:
         if options.check:
             deadline = time.monotonic() + FIRST_RESULT_TIMEOUT
@@ -530,7 +548,8 @@ async def run(options: argparse.Namespace) -> int:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"http://127.0.0.1:{server.server_address[1]}/"
-        print(f"RMC 情绪 Demo {url}", flush=True)
+        prefix = "Demo:" if managed else "RMC 情绪 Demo"
+        print(f"{prefix} {url.rstrip('/') if managed else url}", flush=True)
         if not options.no_browser:
             loop.run_in_executor(None, webbrowser.open, url)
         await stop.wait()
