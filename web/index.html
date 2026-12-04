@@ -118,6 +118,7 @@
         </dl>
         <div class="controls">
           <button type="button" id="start" disabled>开始分析</button>
+          <button type="button" class="secondary" id="quit">退出示例</button>
           <button type="button" class="secondary" id="retry" hidden>重试雷达</button>
         </div>
         <p class="notice">开始分析后会录制约 5 秒，并向 Finnox 提交音视频及可用的雷达心率、呼吸率。</p>
@@ -159,6 +160,7 @@
       surprised: "惊讶 · 黄色圆嘴脸", unknown: "琥珀色问号",
     };
     let sending = false;
+    let exiting = false;
     let previewActive = false;
     let previewURL;
     let replayId = null;
@@ -204,6 +206,7 @@
       }
     }
     async function pollPreview() {
+      if (exiting) return;
       if (previewActive && !document.hidden) {
         try {
           const response = await fetch("/api/preview", { cache: "no-store", signal: AbortSignal.timeout(1200) });
@@ -312,9 +315,24 @@
         sending = false;
       }
     }
+    byId("quit").addEventListener("click", async () => {
+      if (exiting) return;
+      exiting = true;
+      try {
+        const response = await fetch("/api/quit", {method: "POST"});
+        if (!response.ok) throw new Error("quit failed");
+        document.querySelectorAll("button").forEach(button => {button.disabled = true;});
+        setText("connection", "示例正在退出，可以关闭此页。");
+      } catch {
+        exiting = false;
+        setText("connection", "未收到退出确认，请检查本地连接。");
+        poll();
+      }
+    });
     byId("start").addEventListener("click", () => request("/api/analysis"));
     byId("retry").addEventListener("click", () => request("/api/radar/retry"));
     async function poll() {
+      if (exiting) return;
       await refresh();
       setTimeout(poll, 260);
     }
